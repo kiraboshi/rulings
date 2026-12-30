@@ -26,3 +26,16 @@ To run the check in GitHub Actions, include these steps in your workflow.
 ```
 
 The check needs the repository's history to find the original commits.
+
+## Scoped governance in CI
+
+The prototype adds `.github/workflows/governance.yml`, which runs on every pull request and does two things:
+
+```yaml
+- run: node bin/rulings.mjs check
+- run: node bin/rulings.mjs conform --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.event.pull_request.head.sha }}" --json
+```
+
+`check` is the immutability check described above. `conform` evaluates the rules in force for the scope resolved from the changed paths: a `blocked` verdict fails the job, and so does an evaluation error. `needs_human_decision` and `conforms_with_obligations` pass and are shown in the step summary. The verdict is uploaded as the `rulings-conform` artifact. A repository with no `rulings/` folder skips both checks. The checkout uses `fetch-depth: 0` because both commands read earlier commits.
+
+Scope ownership (`scopes.yaml`) is an integrity rule checked by `record` and `check`. It is not authentication: anyone who can push to the ledger can still record.

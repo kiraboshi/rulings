@@ -1,6 +1,6 @@
 # Design: Scoped constitution, richer rulings, and conformance
 
-**Status:** Proposal — not accepted, not implemented
+**Status:** Prototype — implemented on branch `proto/scoped-constitution`; the operating guide is [docs/governance.md](../governance.md)
 **Date:** 2026-12-30
 **Target:** rulings 0.6.x (repository state `ce69a67`, release 0.6.1)
 

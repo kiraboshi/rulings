@@ -194,7 +194,8 @@ A ruling is what you said, plus the question you were answering, the options you
 
 ## Reference
 
-- [Agents and tools](docs/agents.md): tested agents, session ids, Codex approvals, the six MCP tools
+- [Agents and tools](docs/agents.md): tested agents, session ids, Codex approvals, the MCP tools
+- [Scoped governance: the context framework](docs/governance.md): scopes, types, policies, the record-v2 format, `conform`, the rule language, and what agents should do
 - [Search](docs/search.md): how search ranks, provider reranking with Jev, repository settings
 - [CLI](docs/cli.md): commands, bootstrap, recording by hand, environment variables
 - [Teams and integrity](docs/teams.md): sharing a ledger, pushes, the CI check

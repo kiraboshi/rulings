@@ -119,3 +119,30 @@ Use `--allow-one-time` to override both checks when the answer really is a stand
 | `RULINGS_OPENAI_BASE_URL` | Endpoint for OpenAI-compatible providers |
 | `RULINGS_ONE_TIME_GATE` | `auto`, `off`, or a provider name |
 | `RULINGS_MCP_IDLE_UNLOAD_MS` | Idle time before the MCP server unloads the model |
+
+## Scoped governance commands (prototype)
+
+These commands work when the ledger has a `scopes.yaml`. A ledger without one behaves as before.
+
+```sh
+rulings scope add <name> --parent <null|scope> --owner <person> [--approver <person>]
+rulings scope list
+rulings scope effective [--scope <path>] [--json]
+
+rulings record <file|-> [--scope <path>] [--type law|ruling|amendment]
+                       [--policy immutable|narrowable|overridable]
+                       [--overrides <id>]... [--narrows <id>]... [--supersedes <id>]...
+
+rulings conform [--scope <path>] [--base <rev>] [--head <rev>]
+                [--change-class <class>] [--json] [--no-run-checks] [--timeout-ms <ms>]
+
+rulings evidence record [--scope <path>] [--revision <rev>] [--subject <name>] [--verdict <verdict>]
+```
+
+- `scope add` writes and commits `scopes.yaml`; the tree is validated (one root, known parents, no cycles, depth limit 6 by default, an owner per scope).
+- `record` with `--scope` writes a `record-v2` file. `--type law|amendment` and `--policy immutable` require the scope owner as `decider`. `--overrides` is refused for non-`overridable` targets and marks the target `overridden by <new id>`.
+- `scope effective` prints the scope chain, the items in force, overridden ids and conflicts for a scope.
+- `conform` exits 0 for `conforms`, `conforms_with_obligations` and `needs_human_decision`, 1 for `blocked`, 2 for `error`.
+- `evidence record` writes `evidence/conformance/<date>-<sha>.json`: dated, non-binding, never edited.
+
+See [Scoped governance](governance.md) for the model, the ruling format and the rule language.

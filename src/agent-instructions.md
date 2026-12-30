@@ -26,3 +26,24 @@ Do not record:
 
 - One-time approvals: merge this PR, delete this branch, deploy now, close this issue.
 - Choices that only matter inside the current task: refactor order, a variable name, wording you will revise in the same change.
+
+## Scoped governance and conformance
+
+When the ledger has a `scopes.yaml`, decisions sit in a scope tree. A law is binding for its scope and every scope below it; a ruling is a decision under those laws.
+
+Before you propose or make a change that touches product behaviour, design, architecture, naming or workflow policy, and the change is in a repository you can name:
+
+1. Call `rulings_conform` with `repo` set to that repository and the range you are about to change (or `head` for the working tree). It returns a verdict for the scope resolved from the changed paths.
+2. If the verdict is `blocked`, do not proceed. Show the findings (rule, ruling id, message) to the person and ask for a decision or an amendment.
+3. If the verdict is `needs_human_decision`, show the findings to the person before deciding. A law with no rules, a rule that could not be decided, or a conflict between items is a question for the person, not a licence to proceed.
+4. If the verdict is `conforms_with_obligations`, do what the obligations say (usually: record the ruling that the change needs).
+5. If it is `conforms`, say so and cite the ruling ids the verdict shows.
+
+When you record an answer, choose the scope with `rulings_show` or `scope effective`:
+
+- Record laws, amendments and `immutable` items only as the scope's owner.
+- Use `supersedes` to replace an earlier ruling in the same scope; use `narrows` to tighten a parent scope's `narrowable` item; use `overrides` to replace a parent scope's `overridable` item.
+- If the ruling states a check you can formalise (a path, import, route, schema field or command), put it in `## Rules` in the `~~~rulings` block. Leave judgment calls in prose.
+- If the answer changes a law, record an `amendment` at the law's own scope, not below it.
+
+A verdict is evidence about a named revision, not a guarantee. If `rulings_conform` fails to run (an error result), say so; do not treat it as a pass.
