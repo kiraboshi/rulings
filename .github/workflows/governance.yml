@@ -37,11 +37,21 @@ jobs:
           exit 1
 
       - name: Rulings check
-        run: node bin/rulings.mjs check
+        run: |
+          if [ ! -d rulings ]; then
+            echo "::notice::no rulings/ folder in this repository; governance check skipped"
+            exit 0
+          fi
+          node bin/rulings.mjs check
 
       - name: Rulings conform
         id: conform
         run: |
+          if [ ! -d rulings ]; then
+            echo '{"result":"skipped","reason":"no rulings/ folder"}' > conform.json
+            echo "::notice::no rulings/ folder in this repository; conformance check skipped"
+            exit 0
+          fi
           set +e
           node bin/rulings.mjs conform \
             --base "${{ github.event.pull_request.base.sha }}" \
