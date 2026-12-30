@@ -36,7 +36,7 @@ export function readPartialSupersessions(r) {
 
       const original = readRuling(r, source);
       const next = readRuling(r, replacement);
-      if (original.status !== `superseded by ${replacement}`) throw new Error(`source must say "superseded by ${replacement}"`);
+      if (![`superseded by ${replacement}`, `overridden by ${replacement}`].includes(original.status)) throw new Error(`source must say "superseded by ${replacement}"`);
       if (original.restricted || /^- condition: /m.test(original.body)) {
         throw new Error('source must be a verified ruling without a correction, version flag, or condition');
       }

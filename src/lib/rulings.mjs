@@ -5,6 +5,8 @@ import { join, basename, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readPartialSupersessions } from './partials.mjs';
+import { loadScopes, validateScopes, allMetas, scopeNames, overrideErrors, policyErrors, lawErrors } from './scopes.mjs';
+import { checkBodyImmutability } from './scoped-check.mjs';
 
 export function repo(root = process.env.RULINGS_REPO || process.env.DECISIONS_REPO || process.cwd()) {
   const abs = resolve(root);
@@ -46,7 +48,7 @@ export function scanSecrets(text) {
 // A ruling is in force, superseded (by a named ruling or proposal when the record names one), or withdrawn.
 // Held: in an open question, not binding until resolved. Conditional: binds only under the condition it quotes.
 // Earlier product version: deprecated historical ruling kept and searchable, never binding.
-const STATUS_RE = /^status: (in force|superseded by [\w.-]+|superseded|withdrawn|held by open question \d+|conditional|earlier product version)$/;
+const STATUS_RE = /^status: (in force|superseded by [\w.-]+|overridden by [\w.-]+|superseded|withdrawn|held by open question \d+|conditional|earlier product version)$/;
 const PROPOSAL_STATUS_RE = /^status: proposal(?:, quote not verified|, lean or question back| \(proposed by agent, unconfirmed\))$/;
 export function captureCorrectionPath(id) {
   return /^[\w.-]+$/.test(id) && id !== '.' && id !== '..' ? `corrections/${id}.md` : null;
@@ -61,8 +63,8 @@ export function splitRuling(src) {
 }
 
 export const isBinding = (status) => status === 'in force' || status === 'conditional';
-export const isRetired = (status) => /^(?:superseded|withdrawn)\b/.test(status || '');
-export const supersessionTarget = (status) => status?.match(/^superseded by ([\w.-]+)$/)?.[1];
+export const isRetired = (status) => /^(?:superseded|overridden|withdrawn)\b/.test(status || '');
+export const supersessionTarget = (status) => status?.match(/^(?:superseded|overridden) by ([\w.-]+)$/)?.[1];
 
 export function followSupersession(id, statusFor) {
   const seen = new Set([id]);
@@ -178,7 +180,11 @@ export function check(r) {
       let header, body; try { ({ header, body } = splitRuling(cur)); } catch (e) { errors.push(`${rel}: ${e.message}`); continue; }
       // the header is the status line, then optionally one legacy tool-written disposition line
       const [statusLine, ...extra] = header.split('\n');
-      if (extra.some((l) => !/^disposition: \S.*$/.test(l)) || extra.length > 1) errors.push(`${rel}: the status header holds the status and at most one "disposition: <reason>" line`);
+      const isV2 = /^- format: record-v2$/m.test(body);
+      const V2_FIELDS = /^(scope|type|policy|decided|decider|authority|rules): \S.*$/;
+      if (isV2) {
+        if (extra.some((l) => !V2_FIELDS.test(l) && !/^disposition: \S.*$/.test(l))) errors.push(`${rel}: unexpected header line in a record-v2 ruling`);
+      } else if (extra.some((l) => !/^disposition: \S.*$/.test(l)) || extra.length > 1) errors.push(`${rel}: the status header holds the status and at most one "disposition: <reason>" line`);
       const correction = captureCorrectionPath(f.slice(0, -3));
       if (extra.some((line) => line.startsWith('disposition: Verified capture correction'))) {
         const path = join(r.root, correction);
@@ -191,17 +197,17 @@ export function check(r) {
         }
       }
       header = statusLine;
-      if (!STATUS_RE.test(header)) errors.push(`${rel}: status header may hold only "status: in force|superseded by <ruling>|superseded|withdrawn|held by open question N|conditional|earlier product version"`);
+      if (!STATUS_RE.test(header)) errors.push(`${rel}: status header may hold only "status: in force|superseded by <ruling>|overridden by <ruling>|superseded|withdrawn|held by open question N|conditional|earlier product version"`);
       statuses.set(f.slice(0, -3), header.slice('status: '.length));
       if (proposalStems.has(f.slice(0, -3))) errors.push(`${rel}: the same name is also a proposal`);
       const sec = scanSecrets(stripPointers(body)); if (sec.length) errors.push(`${rel}: refused, looks like ${sec.join(', ')}`);
-      if (/^- format: record-v1$/m.test(body)) {
+      if (/^- format: record-v[12]$/m.test(body)) {
         // a ruling recorded at capture: verbatim words and the question are both required
         const sectionBody = (n) => ((body.split(`\n## ${n}\n`)[1] || '').split('\n## ')[0]);
         if (!/^> \S/m.test(sectionBody('Words')) && !/^> \S/m.test(sectionBody('His words'))) errors.push(`${rel}: a recorded ruling needs verbatim words`);
         if (!/^> \S/m.test(sectionBody('The question'))) errors.push(`${rel}: a recorded ruling needs the question it answered`);
       }
-      if (!/^- format: record-v1$/m.test(body) && LEGACY_IMPORT_RE.test(body)) {
+      if (!/^- format: record-v[12]$/m.test(body) && LEGACY_IMPORT_RE.test(body)) {
         // an imported ruling stands only on verified words, kept apart from any agent's reading
         if (!/^- quote-verified: yes$/m.test(body)) errors.push(`${rel}: an imported ruling needs quote-verified: yes; an unverified one belongs in proposals/unverified-quote`);
         const words = (body.split('\n## Words\n')[1] || '').split('\n## ')[0];
@@ -251,6 +257,27 @@ export function check(r) {
     }
   }
   try { readPartialSupersessions(r); } catch (err) { errors.push(err.message); }
+  // scope guards (only when the ledger has a scope tree): tree validity, metadata, policies, overrides
+  try {
+    const tree = loadScopes(r.root);
+    if (scopeNames(tree).length) {
+      errors.push(...validateScopes(tree, r.root));
+      const metas = allMetas(r);
+      for (const m of metas) {
+        const rel = `rulings/${m.name}.md`;
+        if (!tree.scopes?.[m.scope]) { errors.push(`${rel}: unknown scope "${m.scope}"`); continue; }
+        const pe = [...overrideErrors(metas, tree, m), ...policyErrors(metas, tree, m), ...lawErrors(metas, tree, m)];
+        for (const e of pe) errors.push(`${rel}: ${e}`);
+        if (m.type === 'amendment') {
+          const lawIds = m.constrainedBy.map((x) => x.id);
+          if (!lawIds.length) errors.push(`${rel}: an amendment must name the law it amends in ## Constrained by`);
+          for (const id of lawIds) { const law = metas.find((x) => x.name === id); if (law && law.scope !== m.scope) errors.push(`${rel}: amendment of ${id} must be in the law's own scope (${law.scope})`); }
+        }
+        for (const dep of m.dependsOn) { const t = metas.find((x) => x.name === dep); if (t && !scopeNames(tree).includes(t.scope)) errors.push(`${rel}: depends on unknown scope`); }
+      }
+      errors.push(...checkBodyImmutability(r));
+    }
+  } catch (err) { errors.push(`scope check: ${err.message}`); }
   // proposals: never binding, never mistakable for a ruling
   for (const rel of proposals) {
     const name = basename(rel);

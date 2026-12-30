@@ -12,7 +12,12 @@
 //   show <id>                      a ruling or proposal by id or alias
 //   status <ruling> <status> [--no-push] [--remote R]   update a ruling's status header
 //   audit [--json] [--gold-repo PATH | --gold-root PATH]   deterministic maintenance findings
-//   check                          ruling immutability, status headers, proposal isolation, refusal scan
+//   check                          ruling immutability, status headers, proposal isolation, refusal scan, scope and policy guards
+//   scope add <name> --parent <scope> --owner <person> [--approver <person>]   add a scope to the tree (scopes.yaml)
+//   scope list                     list scopes
+//   scope effective [--scope <path>] [--json]   the effective constitution for a scope path
+//   conform [--scope <path>] [--base <rev>] [--head <rev>] [--change-class <class>] [--json] [--no-run-checks]   given this change, does it conform to its scope's governance?
+//   evidence record [--subject <s>] [--revision <rev>]   save the latest conformance verdict as a dated ledger record
 //   mcp                            run the stdio MCP server (same as rulings-mcp)
 //   --version | --help             show version or usage
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
@@ -193,6 +198,32 @@ try {
       }
       const optErr = Rec.validateOptions(rec);
       if (optErr) throw new Error(optErr);
+      const scopeName = rflag('--scope', rec.scope || null);
+      const type = rflag('--type', rec.type || null);
+      const policy = rflag('--policy', rec.policy || null);
+      const overrides = cmd === 'record' ? [...rflags('--overrides'), ...(Array.isArray(rec.overrides) ? rec.overrides : rec.overrides ? [rec.overrides] : [])] : [];
+      const narrows = cmd === 'record' ? [...rflags('--narrows'), ...(Array.isArray(rec.narrows) ? rec.narrows : rec.narrows ? [rec.narrows] : [])] : [];
+      if (cmd === 'record') {
+        const scopes = await import('../src/lib/scopes.mjs');
+        const tree = scopes.loadScopes(r.root);
+        const hasTree = Object.keys(tree.scopes || {}).length > 0;
+        if ((scopeName || type || policy || overrides.length || narrows.length) && !hasTree) throw new Error('this ledger has no scopes.yaml scope tree; run "rulings scope add root --parent null --owner <you>" first');
+        if (hasTree) {
+          const targetScope = scopeName || 'root';
+          if (!tree.scopes?.[targetScope]) throw new Error(`unknown scope "${targetScope}" (see "rulings scope list")`);
+          const effType = type || 'ruling'; const effPolicy = policy || (effType === 'law' ? 'immutable' : 'narrowable');
+          const owner = tree.scopes[targetScope].owner;
+          if ((effType === 'law' || effType === 'amendment' || effPolicy === 'immutable') && rec.decider && String(rec.decider) !== owner) {
+            throw new Error(`only the owner of ${targetScope} (${owner}) may record a ${effType} or an immutable item; decider is ${rec.decider}`);
+          }
+          const nextMeta = { name: Rec.rulingId(rec), scope: targetScope, type: effType, policy: effPolicy, overrides, narrows, status: 'in force' };
+          const metas = scopes.allMetas(r);
+          const errs = [...scopes.overrideErrors(metas, tree, nextMeta), ...scopes.policyErrors(metas, tree, nextMeta), ...scopes.lawErrors(metas, tree, nextMeta)];
+          if (errs.length) throw new Error(errs.join('\n'));
+          rec.scope = targetScope; rec.type = effType; rec.policy = effPolicy;
+          if (overrides.length) rec.overrides = overrides; if (narrows.length) rec.narrows = narrows;
+        }
+      }
       if (cmd === 'record') {
         const missing = Rec.validate(rec, { allowOneTime });
         if (missing.length) { console.error(`not recorded: missing ${missing.join('; ')}\n${Rec.LEAN_HINT}`); process.exit(3); }
@@ -239,10 +270,11 @@ try {
         try {
           w = Rec.writeRecord(r, rec, cmd === 'lean' ? (unverified ? { dir: join(r.root, 'proposals', 'unverified-quote'), lean: true, unverified: true } : { dir: join(r.root, 'proposals', 'leans'), lean: true }) : {});
           for (const tid of targetIds) L.setRulingStatus(r, tid, `superseded by ${w.id}`);
+          for (const oid of (rec.overrides || [])) { const op = Rec.findRecord(r, oid); if (op && op.startsWith(r.rulings + sep) && L.isBinding(L.readStatus(r, basename(op, '.md')) || '')) L.setRulingStatus(r, basename(op, '.md'), `overridden by ${w.id}`); }
           const msg = targetIds.length
             ? `Ruling ${w.id} (supersedes ${targetIds.join(', ')})`
             : `${cmd === 'lean' ? 'Lean' : 'Ruling'} ${w.id}`;
-          Rec.commitPaths(r, [w.path, ...targetPaths], msg);
+          Rec.commitPaths(r, [w.path, ...targetPaths, join(r.root, 'scopes.yaml')].filter((p) => existsSync(p)), msg);
         } catch (err) {
           if (w?.path) { try { unlinkSync(w.path); } catch {} }
           for (const [tp, orig] of snapshots) { try { L.atomicWrite(tp, orig); } catch {} }
@@ -462,6 +494,63 @@ try {
       const { audit, formatAudit } = await import('../src/lib/audit.mjs');
       const report = audit(r, { goldRepo, goldRoot });
       out(json ? JSON.stringify(report, null, 2) : formatAudit(report));
+      break;
+    }
+    case 'scope': {
+      const scopes = await import('../src/lib/scopes.mjs');
+      const sub = rest.shift();
+      if (sub === 'add') {
+        const parent = rflag('--parent'); const owner = rflag('--owner'); const approvers = rflags('--approver');
+        const name = rest[0];
+        if (!name) throw new Error('usage: rulings scope add <name> --parent <scope|null> --owner <person>');
+        const p = parent === 'null' ? null : parent;
+        const tree = scopes.addScope(r.root, { name, parent: p, owner, approvers });
+        if (!bool('--no-push')) Rec.withRepoLock(r, () => Rec.commitPaths(r, [join(r.root, 'scopes.yaml')], `Scope ${name}`));
+        else Rec.commitPaths(r, [join(r.root, 'scopes.yaml')], `Scope ${name}`);
+        out(`scope ${name} added (owner ${owner}, parent ${p || 'none'}); ${Object.keys(tree.scopes).length} scopes in the tree`);
+        break;
+      }
+      if (sub === 'list' || sub === undefined) {
+        const tree = scopes.loadScopes(r.root);
+        const names = scopes.scopeNames(tree);
+        if (!names.length) { out('No scopes yet. Run "rulings scope add root --parent null --owner <you>".'); break; }
+        const depth = (n) => scopes.scopeChain(tree, n).length - 1;
+        for (const n of names) out(`${'  '.repeat(depth(n))}${n} (owner ${tree.scopes[n].owner}, parent ${tree.scopes[n].parent ?? 'none'})`);
+        break;
+      }
+      if (sub === 'effective') {
+        const scopeName = rflag('--scope', 'root'); const json = bool('--json');
+        const tree = scopes.loadScopes(r.root);
+        const errs = scopes.validateScopes(tree, r.root); if (errs.length) throw new Error(errs.join('\n'));
+        const eff = scopes.resolveEffective(scopes.allMetas(r), tree, scopeName);
+        const view = { scope: scopeName, chain: eff.chain, effective: eff.effective.map((m) => ({ id: m.name, type: m.type, policy: m.policy, scope: m.scope, status: m.status })), overridden: eff.overridden, conflicts: eff.conflicts };
+        out(json ? JSON.stringify(view, null, 2) : [`Effective constitution for ${scopeName} (${eff.chain.join(' > ')}):`, ...view.effective.map((m) => `- ${m.id} [${m.type}, ${m.policy}, ${m.scope}]`), ...(eff.overridden.length ? [`overridden: ${eff.overridden.join(', ')}`] : []), ...eff.conflicts.map((c) => `CONFLICT: ${c.ids.join(' / ')} — ${c.reason}`)].join('\n'));
+        break;
+      }
+      throw new Error(`unknown scope subcommand ${sub}`);
+    }
+    case 'conform': {
+      const scopeName = rflag('--scope'); const base = rflag('--base'); const head = rflag('--head'); const changeClass = rflag('--change-class');
+      const json = bool('--json'); const noRun = bool('--no-run-checks'); const timeoutMs = rflag('--timeout-ms') ? Number(rflag('--timeout-ms')) : undefined;
+      const { conform, formatVerdict } = await import('../src/lib/conform.mjs');
+      const v = conform(r, { scope: scopeName, base, head, changeClass, runChecks: !noRun, timeoutMs });
+      out(json ? JSON.stringify(v.conformance, null, 2) : formatVerdict(v));
+      process.exit(v.exitCode);
+      break;
+    }
+    case 'evidence': {
+      const sub = rest.shift();
+      if (sub !== 'record') throw new Error('usage: rulings evidence record [--subject <s>] [--revision <rev>]');
+      const subject = rflag('--subject', 'conformance'); const revision = rflag('--revision', 'HEAD');
+      const verdict = rflag('--verdict'); const scopeName = rflag('--scope', 'root');
+      const { mkdirSync, writeFileSync } = await import('node:fs');
+      const dir = join(r.root, 'evidence', 'conformance'); mkdirSync(dir, { recursive: true });
+      const day = new Date().toISOString().slice(0, 10);
+      const sha = (() => { try { return execFileSync('git', ['-C', r.root, 'rev-parse', '--short', revision], { encoding: 'utf8' }).trim(); } catch { return 'working'; } })();
+      const path = join(dir, `${day}-${sha}.json`);
+      writeFileSync(path, JSON.stringify({ kind: 'conformance-evidence', date: day, scope: scopeName, subject, revision, result: verdict || 'unknown', note: 'Dated evidence, never binding.' }, null, 2) + '\n');
+      Rec.withRepoLock(r, () => Rec.commitPaths(r, [path], `Evidence: conformance ${sha}`));
+      out(`evidence recorded at ${relative(r.root, path)}`);
       break;
     }
     case 'check': {

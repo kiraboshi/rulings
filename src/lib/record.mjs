@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import * as L from './rulings.mjs';
 
 export const FORMAT = 'record-v1';
+export const FORMAT_V2 = 'record-v2';
 const git = (r, args, opts = {}) => execFileSync('git', ['-C', r.root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -84,8 +85,13 @@ const recommended = (o) => o.recommended ?? /\(Recommended\)/i.test(o.label || '
 export function renderRecord(id, rec, { status = 'in force' } = {}) {
   const opts = (rec.options || []).map((o) => `- ${o.label}${o.description ? `: ${o.description}` : ''}${o.picked ? ' **(picked)**' : ''}${recommended(o) ? ' (marked recommended)' : ''}`);
   const decider = norm(rec.decider);
+  // Scoped format (record-v2): only when the caller supplies scope/type/policy or the richer fields.
+  const scoped = rec.scope !== undefined || rec.type !== undefined || rec.policy !== undefined;
+  const header = scoped
+    ? `---\nstatus: ${status}\nscope: ${rec.scope || 'root'}\ntype: ${rec.type || 'ruling'}\npolicy: ${rec.policy || 'narrowable'}\ndecided: ${String(rec.date || '').slice(0, 10)}\n${decider ? `decider: ${decider}\n` : ''}authority: ${rec.authority || rec.kind || 'typed'}\nrules: ${rec.rulesVersion || 1}\n---`
+    : `---\nstatus: ${status}\n---`;
   const top = [
-    `---\nstatus: ${status}\n---`,
+    header,
     `<!-- Ruling ${id}. Everything below the status header is immutable; check refuses any change to it. -->`,
     `# Ruling ${id}`, '',
     `Ruled ${rec.date}${decider ? ` by ${decider}` : ''}${rec.kind === 'picked' ? ', by picking an option an agent wrote' : ', in typed words'}.`, '',
@@ -93,10 +99,22 @@ export function renderRecord(id, rec, { status = 'in force' } = {}) {
     '## The question', '', bq(rec.question), '',
     ...(opts.length ? ['## Options shown', '', ...opts, ''] : []),
   ];
+  const list = (arr) => (arr || []).map((x) => (typeof x === 'string' ? x : x.id + (x.kind ? ` (${x.kind}${x.policy ? `, policy: ${x.policy}` : ''})` : '')));
+  const scopedSections = scoped ? [
+    ...(rec.appliesTo && Object.keys(rec.appliesTo).length ? ['## Applies to', '', ...Object.entries(rec.appliesTo).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`), ''] : []),
+    ...(rec.dependsOn?.length ? ['## Depends on', '', ...list(rec.dependsOn).map((x) => `- ${x}`), ''] : []),
+    ...(rec.constrainedBy?.length ? ['## Constrained by', '', ...list(rec.constrainedBy).map((x) => `- ${x}`), ''] : []),
+    ...(rec.supersedesList?.length ? ['## Supersedes', '', ...list(rec.supersedesList).map((x) => `- ${x}`), ''] : []),
+    ...((rec.overrides?.length || rec.narrows?.length) ? ['## Overrides / Narrows', '', ...(rec.overrides || []).map((x) => `- ${typeof x === 'string' ? x : x.id} (overrides: ${typeof x === 'string' ? 'parent' : x.kind || 'parent'})`), ...(rec.narrows || []).map((x) => `- ${typeof x === 'string' ? x : x.id} (narrows: ${typeof x === 'string' ? 'parent' : x.kind || 'parent'})`), ''] : []),
+    ...(rec.exceptions?.length ? ['## Exceptions', '', ...list(rec.exceptions).map((x) => `- ${x}`), ''] : []),
+    ...(rec.verification?.length ? ['## Verification', '', ...list(rec.verification).map((x) => `- ${x}`), ''] : []),
+    ...(rec.rules ? ['## Rules', '', '~~~rulings', String(rec.rules).trim(), '~~~', ''] : []),
+  ] : [];
   const machine = [
+    ...scopedSections,
     '## Record', '',
     `- id: ${id}`,
-    `- format: ${FORMAT}`,
+    `- format: ${scoped ? FORMAT_V2 : FORMAT}`,
     `- date: ${rec.date}`,
     ...(decider ? [`- decider: ${decider}`] : []),
     `- kind: ${rec.kind || 'typed'}`,
@@ -185,7 +203,7 @@ export function parseRulingFile(path, opts = {}) {
   const disposition = (head.match(/^disposition: (.*)$/m) || [])[1] || null;
   const body = '\n' + src.slice(head.length + 8);
   const field = (k) => (body.match(new RegExp(`^- ${k}: (.*)$`, 'm')) || [])[1] || '';
-  const isNew = field('format') === FORMAT;
+  const isNew = [FORMAT, FORMAT_V2].includes(field('format'));
   const name = basename(path, '.md');
   const words = isNew ? (quotes(section(body, 'Words')) || quotes(section(body, 'His words'))) : quotes(section(body, 'Words'));
   const qsec = isNew ? section(body, 'The question') : section(body, 'Question');
@@ -204,7 +222,8 @@ export function parseRulingFile(path, opts = {}) {
   aliases.push(...laterAliases(path, explicitRoot));
   const regKey = (field('id').match(/entry (\S+)/) || [])[1] || null;
   const date = field('date').slice(0, 10) || (src.match(/Ruled (\d{4}-\d{2}-\d{2})/) || [])[1] || '';
-  return { name, path, status, disposition, isNew, words, question, fullQuestion: quotes(qsec) || question, options, pickedOption, correctionSummary, statement, flags, topic, aliases, regKey, date, decider: field('decider') || null, kind: field('kind'), src };
+  const headerField = (k) => (head.match(new RegExp(`^${k}: (.*)$`, 'm')) || [])[1]?.trim() || null;
+  return { name, path, status, disposition, isNew, words, question, fullQuestion: quotes(qsec) || question, options, pickedOption, correctionSummary, statement, flags, topic, aliases, regKey, date, decider: field('decider') || headerField('decider') || null, kind: field('kind'), scope: headerField('scope') || 'root', type: headerField('type') || 'ruling', policy: headerField('policy') || 'narrowable', src };
 }
 
 export function allRecordFiles(r) {

@@ -532,8 +532,8 @@ export async function deepSearch(r, query, opts = {}) {
       // Follow supersession chain to surface an active binding replacement if one exists.
       let cur = exactDoc;
       const seen = new Set([cur.name]);
-      while (cur && /^superseded by ([\w.-]+)$/.test(cur.status || '')) {
-        const nextId = cur.status.match(/^superseded by ([\w.-]+)$/)[1];
+      while (cur && /^(?:superseded|overridden) by ([\w.-]+)$/.test(cur.status || '')) {
+        const nextId = cur.status.match(/^(?:superseded|overridden) by ([\w.-]+)$/)[1];
         if (seen.has(nextId)) break;
         seen.add(nextId);
         cur = byName.get(nextId) || null;
