@@ -8,13 +8,13 @@ If the repository has an `origin` remote, `rulings record` commits and pushes th
 
 With no `origin` remote, `rulings record` commits locally. Use `--no-push` to skip the push when a remote exists.
 
-Team use has no access control yet. The `decider` field is whatever the recording agent writes. Anyone who can push can record a ruling. Search and `rulings audit` show rulings that are already flagged as conflicting. They do not detect a new contradiction on their own.
+Team use has no access control yet. The `decider` field is whatever the recording agent writes. Anyone who can push can record a ruling. Search and `rulings audit` show rulings that are already flagged as conflicting. They do not detect a new contradiction on their own. In a scoped ledger, `scopes.yaml` adds an owner per scope; `record` and `check` enforce that only the owner records laws, amendments and `immutable` items. That is an integrity rule, not authentication.
 
 ## Check for rewritten decisions
 
 Run `rulings check` to compare each ruling with the commit that first added it. The check fails if someone changes the original words, question, options or source references.
 
-You can change a ruling's status without rewriting the decision itself.
+You can change a ruling's status without rewriting the decision itself. In a scoped ledger, `check` also verifies the scope tree and the policy rules, fails if an immutable header field of a `record-v2` file changed (`scope`, `type`, `decided`, `decider`, `authority`), and fails if a policy was loosened (`overridable` → `narrowable` → `immutable` is the only allowed direction).
 
 To run the check in GitHub Actions, include these steps in your workflow.
 

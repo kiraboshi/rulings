@@ -16,8 +16,8 @@
 //   scope add <name> --parent <scope> --owner <person> [--approver <person>]   add a scope to the tree (scopes.yaml)
 //   scope list                     list scopes
 //   scope effective [--scope <path>] [--json]   the effective constitution for a scope path
-//   conform [--scope <path>] [--base <rev>] [--head <rev>] [--change-class <class>] [--json] [--no-run-checks]   given this change, does it conform to its scope's governance?
-//   evidence record [--subject <s>] [--revision <rev>]   save the latest conformance verdict as a dated ledger record
+//   conform [--scope <path>] [--base <rev>] [--head <rev>] [--change-class <class>] [--json] [--no-run-checks] [--timeout-ms N]   given this change, does it conform to its scope's governance?
+//   evidence record [--scope <path>] [--subject <s>] [--revision <rev>] [--verdict <v>]   save a conformance verdict as a dated ledger record
 //   mcp                            run the stdio MCP server (same as rulings-mcp)
 //   --version | --help             show version or usage
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';

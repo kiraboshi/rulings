@@ -13,7 +13,15 @@ rulings show <id>                  print one ruling or proposal
 rulings status <id> "<status>"     change a ruling's status header
 rulings check                      verify that no ruling was rewritten
 rulings audit [--json]             maintenance findings
+
+rulings scope add <name> ...       add a scope to scopes.yaml (scoped ledgers)
+rulings scope list                 list the scope tree
+rulings scope effective            show the items in force for a scope
+rulings conform                    does this change conform to its scope's governance?
+rulings evidence record            save a conformance verdict as a dated ledger record
 ```
+
+The last five commands work only when the ledger has a `scopes.yaml`; without one the ledger is a single flat scope and they report that. `record` and `check` accept the scoped fields in either case. The scoped commands are part of the prototype; see [Scoped governance](governance.md).
 
 Use `--repo <path>` or set `RULINGS_REPO` to run commands from outside your decisions repository.
 
@@ -120,29 +128,54 @@ Use `--allow-one-time` to override both checks when the answer really is a stand
 | `RULINGS_ONE_TIME_GATE` | `auto`, `off`, or a provider name |
 | `RULINGS_MCP_IDLE_UNLOAD_MS` | Idle time before the MCP server unloads the model |
 
-## Scoped governance commands (prototype)
+## Scoped governance
 
-These commands work when the ledger has a `scopes.yaml`. A ledger without one behaves as before.
+These commands work when the ledger has a `scopes.yaml`. A ledger without one behaves as before: `record` writes a `record-v1` file, `check` applies the original immutability rule, and search is unchanged.
+
+### Scopes
 
 ```sh
 rulings scope add <name> --parent <null|scope> --owner <person> [--approver <person>]
 rulings scope list
 rulings scope effective [--scope <path>] [--json]
+```
 
+- `scope add` writes, validates and commits `scopes.yaml` (pushes when the ledger has an `origin` remote; `--no-push` keeps it local). The tree needs exactly one `root`, a known parent for every scope, no cycles, an owner for every scope, and a depth of at most 6 (`maxScopeDepth` in `rulings.config.json`).
+- `scope list` prints the tree with owners and parents.
+- `scope effective` prints the scope chain, the items in force for the scope, the ids that were overridden and any conflicts. `--json` gives the same as JSON.
+
+### Recording under a scope
+
+```sh
 rulings record <file|-> [--scope <path>] [--type law|ruling|amendment]
                        [--policy immutable|narrowable|overridable]
                        [--overrides <id>]... [--narrows <id>]... [--supersedes <id>]...
+```
 
+- `--scope` writes a `record-v2` file. Without it, `record` keeps the `record-v1` format.
+- `--type law`, `--type amendment` and `--policy immutable` require the scope owner as `decider`; `record` refuses any other decider. Defaults in a scoped ledger: `scope: root`, `type: ruling`, `policy: narrowable`.
+- `--supersedes` replaces an earlier item in the same scope, as before. `--narrows` tightens a parent scope's `narrowable` item. `--overrides` replaces a parent scope's `overridable` item and marks the old item `overridden by <new id>`; it is refused for any other policy.
+- The JSON file may also carry `appliesTo`, `dependsOn`, `constrainedBy`, `overrides`, `narrows`, `exceptions`, `verification` and `rules`. See [Recording under a scope](governance.md#3-recording-under-a-scope) for the fields and the resulting file.
+
+### Conformance
+
+```sh
 rulings conform [--scope <path>] [--base <rev>] [--head <rev>]
                 [--change-class <class>] [--json] [--no-run-checks] [--timeout-ms <ms>]
+```
 
+- `--base` defaults to the merge base with `origin/main`, else `HEAD~1`. `--head` defaults to the working tree.
+- `--scope` defaults to the deepest scope whose last name segment matches a changed path segment, else `root`. Files under `rulings/`, `proposals/` and `evidence/` are ignored when inferring.
+- `--no-run-checks` treats `check("…")` evidence as unknown, never pass. `--timeout-ms` limits each check command (default 60000).
+- Exit codes: 0 for `conforms`, `conforms_with_obligations` and `needs_human_decision`; 1 for `blocked`; 2 for `error` (unknown scope, unreadable change, broken scope tree).
+- `--json` prints the verdict: `scope`, `scope_chain`, `revision`, `surfaces`, `changed_files`, `result`, `findings`, `obligations`, `overridden`.
+
+### Evidence
+
+```sh
 rulings evidence record [--scope <path>] [--revision <rev>] [--subject <name>] [--verdict <verdict>]
 ```
 
-- `scope add` writes and commits `scopes.yaml`; the tree is validated (one root, known parents, no cycles, depth limit 6 by default, an owner per scope).
-- `record` with `--scope` writes a `record-v2` file. `--type law|amendment` and `--policy immutable` require the scope owner as `decider`. `--overrides` is refused for non-`overridable` targets and marks the target `overridden by <new id>`.
-- `scope effective` prints the scope chain, the items in force, overridden ids and conflicts for a scope.
-- `conform` exits 0 for `conforms`, `conforms_with_obligations` and `needs_human_decision`, 1 for `blocked`, 2 for `error`.
-- `evidence record` writes `evidence/conformance/<date>-<sha>.json`: dated, non-binding, never edited.
+Writes `evidence/conformance/<date>-<sha>.json`: dated, non-binding, never edited, committed to the ledger. `--subject` defaults to `conformance`, `--revision` to `HEAD`.
 
-See [Scoped governance](governance.md) for the model, the ruling format and the rule language.
+See [Scoped governance](governance.md) for the model, the ruling format, the rule language and the CI workflow.

@@ -36,6 +36,20 @@ Ruled 2026-01-08 by Alice, by picking an option an agent wrote.
 
 Each ruling is a Markdown file in a repo you control, which the docs call the ledger. Search runs on your machine and doesn't need an API key, though it does download a 550 MB embedding model once.
 
+### Scoped governance (prototype)
+
+A ledger can hold more than one level of decision. A `scopes.yaml` file at its root names a tree of scopes (for example `org:acme` → `product:arboretum` → `domain:authorization`). Each item is a `law`, a `ruling`, an `amendment` or a `lean`, with a policy of `immutable`, `narrowable` or `overridable`. A law binds its scope and everything below it; a child scope can tighten or override a parent item only when the policy allows it. Every conflict is reported, never resolved silently.
+
+Rulings in this mode are `record-v2` files: the same exact words, question and options, plus a scope, type and policy header, and sections for where the item applies, what it depends on, what it overrides and how to verify it. A ruling can carry a `~~~rulings` block: a small rule language over paths, imports, symbols, routes, schema fields, tests, owners and checks.
+
+```sh
+rulings --repo . scope add root --parent null --owner alice
+rulings --repo . scope add org:acme --parent root --owner alice
+rulings --repo . conform --base main --head HEAD
+```
+
+`rulings conform` answers "given this change, does it conform to the governance of its scope?" with `conforms`, `conforms_with_obligations`, `needs_human_decision`, `blocked` (exit 1) or `error` (exit 2). A rule that cannot be decided, a law with no rules and a failed check are all unknown, never a pass. Agents reach the same check through the `rulings_conform` MCP tool, and `.github/workflows/governance.yml` runs `check` and `conform` on every pull request. A ledger without `scopes.yaml` works exactly as before. Start with [Scoped governance](docs/governance.md).
+
 ## How it works
 
 <picture>
@@ -46,6 +60,7 @@ Each ruling is a Markdown file in a repo you control, which the docs call the le
 1. **Search first.** The agent searches your rulings before it asks you to decide something, and before it makes a product, design or architecture choice on its own.
 2. **Read the matches.** Search looks at keywords and meaning, so a question about Pinecone can turn up a ruling about second datastores. The agent opens the likely ones with `rulings_show` to see what you actually said. I also have a second model [score the matches](#the-search-setup-i-use).
 3. **Follow it or ask.** If a ruling clearly answers the question, the agent follows it and tells you which one, so you can overrule it. If it's only a partial match, or two rulings conflict, it asks you. Answers that should last get recorded. If you hedge, that gets saved too, but it doesn't bind.
+4. **Check the change.** In a scoped ledger, the agent calls `rulings_conform` for the change and its scope before it proceeds. `blocked` means a rule in force failed: it stops and asks. `needs_human_decision` means a rule, law or conflict needs your judgment: it asks. `conforms` means it cites the ruling ids and goes ahead. A failed check is never a pass.
 
 Agents do this because your project instructions tell them to. They can still skip a step; see [Known limits](#known-limits).
 
@@ -65,6 +80,14 @@ git add .gitignore && git commit -m "Initialize rulings"
 `rulings init` sets up Git if needed and creates two folders. `rulings/` holds decisions. `proposals/` holds suggestions and open questions.
 
 It also downloads the embedding model that search uses (about 550 MB) to `~/.cache/rulings/models`. This happens once per machine. Pass `--no-model` to skip the download.
+
+To use scopes, add the tree once. `rulings init` does not create `scopes.yaml`; the ledger behaves as a single flat scope until you do.
+
+```sh
+rulings --repo . scope add root --parent null --owner alice
+```
+
+See [Scoped governance](docs/governance.md#2-setup) for the full setup and for who may record a law.
 
 To keep decisions inside an existing repository, run `rulings init` there.
 
@@ -185,11 +208,14 @@ A ruling is what you said, plus the question you were answering, the options you
 - **You're not sure yet.** `rulings lean` saves a preference or open question. Agents can find it, but it never binds.
 - **You approve something once.** "Yes, merge this PR" is not a policy. `rulings record` refuses common one-time approvals; see [how the check works](docs/cli.md#when-an-approval-applies-only-once).
 - **Someone edits a ruling.** `rulings check` compares each ruling with the commit that added it, and fails if the words, question, options or source pointers changed. It needs the repository's Git history. See [Teams and integrity](docs/teams.md).
+- **A law holds below its scope.** Record it as a `law` in that scope with `--type law --policy immutable`. A child scope cannot change it; changing it means an `amendment` at the law's own scope.
+- **A change must follow the law.** Give the law a `~~~rulings` block, then run `rulings conform` (or call `rulings_conform`). The verdict names the ruling and the rule that failed. See [the rule language](docs/governance.md#5-the-rule-language).
 
 ## Known limits
 
 - **Agents can skip the search.** Nothing forces them to look. I had an agent audit 123 questions mine asked me over two weeks, and they had searched first on 96 of them. Pretty good, not perfect. If an agent makes a decision without citing a ruling or asking you, tell it to check.
-- **There's no access control.** Anyone who can push to the repo can record a ruling.
+- **There's no access control.** Anyone who can push to the repo can record a ruling. Scope ownership is checked by `record` and `check` as an integrity rule, not as authentication.
+- **The scope of a change is inferred from paths.** `rulings conform` picks the deepest scope whose last name segment matches a changed path segment; pass `--scope` when you know it. Most rulings have no rules block yet, so a law without rules is reported as needing a human decision rather than checked.
 - **I've only tested Claude Code and Codex.** Cursor and other MCP clients may well work. `bootstrap` only reads Claude Code and Codex sessions.
 
 ## Reference

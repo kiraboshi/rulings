@@ -10,6 +10,8 @@
 
 Every ruling needs a `session` and a `message` reference so you can trace it back to the conversation. The instructions tell the agent how to fill them in for Claude Code and Codex. When no message id is visible, the agent uses the time of your answer.
 
+The instructions block has a second part for scoped ledgers: before a change that touches product behaviour, design, architecture, naming or workflow policy, call `rulings_conform` with the project repository and the change range, and act on the verdict (`blocked` → stop and ask; `needs_human_decision` → ask; `conforms_with_obligations` → do the obligations; `conforms` → cite the ruling ids). Recording then picks a scope and uses `supersedes`, `narrows` or `overrides`. The same procedure is packaged as the `rulings` skill in `.agents/skills/rulings/SKILL.md`.
+
 Instructions are not a guarantee. In testing, Claude Code answered one decision question without searching the ledger when the prompt asked for a short answer. It searched when the same question was asked without that request, and Codex searched every time. If an agent answers a decision question without citing a ruling or asking you, tell it to check the ledger.
 
 Codex asks you to approve each `rulings` tool call. `codex exec` cannot ask, so it cancels the call. To use `rulings` in `codex exec`, set `approval_mode = "approve"` for each tool in `~/.codex/config.toml`:

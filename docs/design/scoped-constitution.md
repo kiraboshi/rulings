@@ -1,10 +1,10 @@
 # Design: Scoped constitution, richer rulings, and conformance
 
-**Status:** Prototype — implemented on branch `proto/scoped-constitution`; the operating guide is [docs/governance.md](../governance.md)
+**Status:** Prototype — implemented on branch `proto/scoped-constitution` (ledger, CLI, MCP tool `rulings_conform`, and CI workflow `governance.yml`). The operating guide is [docs/governance.md](../governance.md).
 **Date:** 2026-12-30
 **Target:** rulings 0.6.x (repository state `ce69a67`, release 0.6.1)
 
-This document proposes an upgrade to rulings. It adds three things on top of the current ledger: a tree of constitutional scopes, an enriched ruling format, and a conformance check that answers "given this change, does it conform to the governance of its scope?". It also defines the small rule language that makes part of that check computable.
+This document describes the design of an upgrade to rulings. It adds three things on top of the current ledger: a tree of constitutional scopes, an enriched ruling format, and a conformance check that answers "given this change, does it conform to the governance of its scope?". It also defines the small rule language that makes part of that check computable.
 
 The existing strengths of rulings stay as they are: the user's exact words, one Markdown file per decision, supersession that keeps history, tamper detection against Git history, local-first search, and an MCP surface for agents.
 
@@ -18,7 +18,7 @@ The existing strengths of rulings stay as they are: the user's exact words, one 
 - A ruling has a `status` header (`in force`, `superseded by <id>`, and so on). `rulings lean` files a preference or open question that never binds.
 - `rulings check` compares each ruling with the commit that added it and fails if the words, question, options or source pointers changed.
 - Search is local: BM25 plus local embeddings, optionally reranked by a provider. Search results are leads; the agent reads the ruling with `rulings_show`.
-- Agents use the ledger through six MCP tools and an instructions block appended to `AGENTS.md`.
+- Agents use the ledger through seven MCP tools (including `rulings_conform`) and an instructions block appended to `AGENTS.md`.
 
 ### 1.2 What is missing
 

@@ -1,6 +1,6 @@
 # Search
 
-The default search combines two ways of finding a decision. Keyword search looks for matching words. An embedding model looks for similar meaning.
+The default search combines two ways of finding a decision. Keyword search looks for matching words. An embedding model looks for similar meaning. Search covers the whole ledger; it does not filter by scope yet. A scoped ledger's `scopes.yaml` and `evidence/` files are not searched.
 
 Under the hood, `rulings` combines BM25 and local embeddings (`nomic-ai/nomic-embed-text-v1.5`, ONNX) using Reciprocal Rank Fusion.
 
@@ -35,3 +35,7 @@ This example uses Jev to rerank local results. It falls back to `jev-triple` if 
 ```
 
 The `oneTimeGate` setting controls the provider check when you record a decision. It's independent of your search settings.
+
+## Scoped ledgers
+
+Scoped items (`record-v2`) are searched like any other ruling. A law, a ruling, an amendment and a lean all appear in results; `rulings_show` prints the scope, type, policy and rule block. Search does not take a scope argument yet, so an agent that needs the constitution of one scope calls `rulings_conform` (or `rulings scope effective --scope <path>`), not search. Supersession and override statuses are respected: an item `superseded by` or `overridden by` another is not a standing decision.
