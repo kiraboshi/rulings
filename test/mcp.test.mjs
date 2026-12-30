@@ -109,7 +109,7 @@ test('MCP stdio server handles initialize, tools/list, record, show, search, lea
   const ping = await client.request(2, 'ping');
   assert.deepEqual(ping.result, {});
 
-  // 2. tools/list exposes all 6 tools
+  // 2. tools/list exposes all 7 tools
   const list = await client.request(3, 'tools/list');
   const names = list.result.tools.map((tool) => tool.name);
   assert.deepEqual(names, [
@@ -118,6 +118,7 @@ test('MCP stdio server handles initialize, tools/list, record, show, search, lea
     'rulings_record',
     'rulings_lean',
     'rulings_status',
+    'rulings_conform',
     'rulings_audit',
   ]);
 

@@ -435,7 +435,11 @@ The following were chosen for the prototype:
 4. **Verdicts live in both places.** The PR comment is the working surface, attached to the head SHA. A dated record in the ledger (`evidence/conformance/<date>-<sha>.json`) is the durable evidence: never binding, never edited, and reportable by `rulings audit`.
 5. **Inherited rules apply as written.** A parent rule is evaluated unchanged in child scopes. Glossary terms resolve where the rule was written, so a child cannot weaken an inherited rule by redefining a term. Changing a parent rule is an amendment at the parent's scope.
 
-Still open: how far structured concepts (a glossary) should go, and where verdicts are attached in CI.
+Still open: how far structured concepts (a glossary) should go.
+
+**CI (prototype).** `.github/workflows/governance.yml` runs on every pull request: `rulings check`, then `rulings conform --base <base.sha> --head <head.sha> --json`. `blocked` (exit 1) and evaluation errors (exit 2) fail the job; `needs_human_decision`, `conforms_with_obligations` and `conforms` pass with the result in the step summary and the verdict uploaded as an artifact. The verdict is not posted as a PR comment yet.
+
+**MCP.** `rulings_conform` exposes the same check to agents (scope, base, head, change_class, run_checks, timeout_ms, and an optional `repo` for a change in another repository). A blocked verdict tells the agent not to proceed without a human decision.
 
 ## 9. Phased delivery
 

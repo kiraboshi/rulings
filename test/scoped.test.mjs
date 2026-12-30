@@ -167,3 +167,34 @@ test('conform: invalid change file surfaces; unknown scope is an error', () => {
   assert.equal(v.conformance.result, 'error');
   assert.equal(v.exitCode, 2);
 });
+
+test('MCP: rulings_conform returns the verdict for a change and fails closed on bad input', async () => {
+  const { createMcpServer } = await import('../src/lib/mcp-core.mjs');
+  const d = repo();
+  cli(d, ['scope', 'add', 'root', '--parent', 'null', '--owner', 'alice']);
+  cli(d, ['scope', 'add', 'org:acme', '--parent', 'root', '--owner', 'alice']);
+  const law = record(d, rec({ decider: 'alice', words: 'Scopes never create authority', rules: 'rule no_grant:\n  when: changed(api)\n  forbid: imports("grant")\n  message: "Use the authority builder."' }), ['--scope', 'org:acme', '--type', 'law', '--policy', 'immutable']);
+  assert.equal(law.status, 0, law.stderr);
+  const project = mkdtempSync(join(tmpdir(), 'rulings-project-'));
+  g(project, 'init', '-q', '-b', 'main'); g(project, 'config', 'user.email', 't@example.invalid'); g(project, 'config', 'user.name', 't');
+  mkdirSync(join(project, 'acme/api'), { recursive: true });
+  writeFileSync(join(project, 'acme/api/handler.ts'), 'export const a = 1;\n');
+  g(project, 'add', '-A'); g(project, 'commit', '-qm', 'c1');
+  writeFileSync(join(project, 'acme/api/other.ts'), 'import { grant } from "./auth";\ngrant();\n');
+  g(project, 'add', '-A'); g(project, 'commit', '-qm', 'c2');
+  const server = createMcpServer({ repoRoot: d });
+  const call = async (args) => { const t = (await server.handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'rulings_conform', arguments: args } })).result.content[0].text; try { return JSON.parse(t); } catch { throw new Error('tool error: ' + t); } };
+  const listed = (await server.handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools.map((t) => t.name);
+  assert.ok(listed.includes('rulings_conform'));
+  const v1 = await call({ repo: project, base: 'HEAD~1', head: 'HEAD' });
+  assert.equal(v1.scope, 'org:acme');
+  assert.equal(v1.result, 'blocked');
+  assert.ok(v1.findings.some((f) => f.rule === 'no_grant' && f.outcome === 'violates'));
+  assert.match(v1.formatted, /blocked/);
+  const v2 = await call({ repo: project, base: 'HEAD', head: 'HEAD' });
+  assert.equal(v2.result, 'conforms');
+  const bad = await server.handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'rulings_conform', arguments: { repo: project, scope: 'nope', base: 'HEAD~1', head: 'HEAD' } } });
+  assert.match(bad.result.content[0].text, /unknown scope|Cannot read|error/);
+  await assert.rejects(() => call({ repo: project, timeout_ms: 0 }), /timeout_ms/);
+  await server.shutdown();
+});

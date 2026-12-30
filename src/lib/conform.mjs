@@ -279,11 +279,11 @@ export function scopeForPaths(tree, paths) {
   return best;
 }
 
-export function conform(r, { scope, base, head, changeClass, runChecks = true, timeoutMs } = {}) {
+export function conform(r, { scope, base, head, changeClass, runChecks = true, timeoutMs, projectRoot } = {}) {
   const tree = Sc.loadScopes(r.root);
   const scopeErrors = Sc.validateScopes(tree, r.root);
   if (scopeErrors.length) return { conformance: { result: 'error', error: scopeErrors.join('; '), findings: [], obligations: [] }, exitCode: 2 };
-  const change = buildChange(r.root, { base, head });
+  const change = buildChange(projectRoot || r.root, { base, head });
   const resolvedScope = scope || scopeForPaths(tree, change.files.map((f) => f.path).filter((p) => !p.startsWith('rulings/') && !p.startsWith('evidence/') && !p.startsWith('proposals/')));
   if (!tree.scopes?.[resolvedScope]) return { conformance: { result: 'error', error: `unknown scope "${resolvedScope}"`, findings: [], obligations: [] }, exitCode: 2 };
   change.scope = resolvedScope;

@@ -106,7 +106,7 @@ test('rulings mcp starts the same server as rulings-mcp', async (t) => {
     assert.equal(code, 0, args.join(' '));
     const [init, tools] = out.trim().split('\n').map((l) => JSON.parse(l));
     assert.equal(init.result.serverInfo.name, 'rulings-mcp');
-    assert.equal(tools.result.tools.length, 6);
+    assert.equal(tools.result.tools.length, 7);
   }
 });
 

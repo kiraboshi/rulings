@@ -49,7 +49,7 @@ const server = createMcpServer({
 });
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-const MUTATING_TOOLS = new Set(['rulings_record', 'rulings_lean', 'rulings_status']);
+const MUTATING_TOOLS = new Set(['rulings_record', 'rulings_lean', 'rulings_status', 'rulings_conform']);
 const MAX_READ_CONCURRENCY = 8;
 let writeChain = Promise.resolve();
 let activeReads = 0;

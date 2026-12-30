@@ -11,6 +11,7 @@ import { readPartialSupersessions } from './partials.mjs';
 import { captureReviewData } from './capture-review.mjs';
 import { audit } from './audit.mjs';
 import { citationNotice, citingReview } from './citations.mjs';
+import { conform, formatVerdict } from './conform.mjs';
 
 const PKG_VERSION = (() => {
   try {
@@ -143,6 +144,23 @@ export const TOOL_DEFINITIONS = [
         remote: { type: 'string', description: 'Git remote name (default: origin).', default: 'origin' },
       },
       required: ['id', 'status'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'rulings_conform',
+    description: 'Given a change (a git range in the ledger or project repository, or the working tree), check whether it conforms to the governance of its scope: the laws and rulings in force for the scope resolved from the changed paths, evaluated with the three-valued rule language. Returns conforms, conforms_with_obligations, needs_human_decision, blocked or error. A rule that cannot be decided, a law with no rules, and a failed check are unknown and never pass; a blocked result means do not proceed without a human decision.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string', description: 'Scope path to evaluate against (default: inferred from the changed paths, root when none match).' },
+        base: { type: 'string', description: 'Base revision of the change (default: merge base with origin/main, else HEAD~1).' },
+        head: { type: 'string', description: 'Head revision of the change (default: the working tree).' },
+        change_class: { type: 'string', description: 'Optional change class label recorded in the verdict.' },
+        run_checks: { type: 'boolean', description: 'Run evidence check("…") commands (default: true). When false they count as unknown, never pass.', default: true },
+        timeout_ms: { type: 'integer', minimum: 1, description: 'Timeout per check command in milliseconds (default: 60000).' },
+        repo: { type: 'string', description: 'Optional path to the project repository the change is in, when the change is not in the ledger itself. The ledger at repoRoot supplies the governance.' },
+      },
       additionalProperties: false,
     },
   },
@@ -564,6 +582,25 @@ export function createMcpServer({
     };
   }
 
+  function handleConform(args) {
+    ensureRepo();
+    const projectRepo = args?.repo ? String(args.repo) : null;
+    const target = projectRepo ? L.repo(projectRepo) : r;
+    if (projectRepo && !existsSync(target.root)) throw new Error(`project repository ${target.root} does not exist`);
+    const timeoutMs = args?.timeout_ms != null ? Number(args.timeout_ms) : undefined;
+    if (timeoutMs != null && (!Number.isInteger(timeoutMs) || timeoutMs < 1)) throw new Error('timeout_ms must be a positive integer');
+    const verdict = conform(r, {
+      scope: args?.scope ? String(args.scope) : undefined,
+      base: args?.base ? String(args.base) : undefined,
+      head: args?.head ? String(args.head) : undefined,
+      changeClass: args?.change_class ? String(args.change_class) : undefined,
+      runChecks: args?.run_checks !== false,
+      timeoutMs,
+      projectRoot: target.root,
+    });
+    return { text: JSON.stringify({ ...verdict.conformance, formatted: formatVerdict(verdict) }, null, 2) };
+  }
+
   function handleAudit(args) {
     ensureRepo();
     const goldRepo = args?.gold_repo ? String(args.gold_repo) : undefined;
@@ -579,6 +616,7 @@ export function createMcpServer({
       case 'rulings_record': return await handleRecord(args || {});
       case 'rulings_lean': return handleLean(args || {});
       case 'rulings_status': return handleStatus(args || {});
+      case 'rulings_conform': return handleConform(args || {});
       case 'rulings_audit': return handleAudit(args || {});
       default: return null;
     }

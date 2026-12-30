@@ -1,0 +1,78 @@
+name: Governance
+
+# Runs the scoped-constitution checks on every pull request:
+#   rulings check   - ruling immutability, status headers, scope and policy guards
+#   rulings conform - does this PR conform to the governance of its scope?
+# conform exits 1 when blocked and 2 on error; needs_human_decision and
+# conforms_with_obligations exit 0 and are reported in the step summary.
+# A ledger without scopes.yaml has no scope tree; conform then only evaluates
+# root-scope rulings that carry rules, and ruleless laws are reported.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  governance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # check and conform compare against earlier commits
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          for attempt in 1 2 3; do
+            npm ci --ignore-scripts && exit 0
+            echo "npm ci failed (attempt $attempt); retrying..."
+            sleep 5
+          done
+          exit 1
+
+      - name: Rulings check
+        run: node bin/rulings.mjs check
+
+      - name: Rulings conform
+        id: conform
+        run: |
+          set +e
+          node bin/rulings.mjs conform \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --head "${{ github.event.pull_request.head.sha }}" \
+            --json > conform.json
+          status=$?
+          set -e
+          cat conform.json
+          {
+            echo '### Rulings conformance'
+            echo
+            echo '```json'
+            cat conform.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          result=$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('conform.json','utf8')).result)}catch{console.log('unknown')}")
+          if [ "$status" -eq 2 ] || [ "$result" = "error" ] || [ "$result" = "unknown" ]; then
+            echo "::error::rulings conform failed to evaluate ($result); see conform.json"
+            exit 2
+          fi
+          if [ "$status" -eq 1 ] || [ "$result" = "blocked" ]; then
+            echo "::error::rulings conform: blocked by a rule in force; see the step summary"
+            exit 1
+          fi
+          # needs_human_decision / conforms_with_obligations / conforms: pass, but surface the result
+          echo "::notice::rulings conform: $result"
+
+      - name: Upload conformance verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rulings-conform
+          path: conform.json
+          if-no-files-found: ignore
