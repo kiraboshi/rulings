@@ -198,3 +198,13 @@ test('MCP: rulings_conform returns the verdict for a change and fails closed on 
   await assert.rejects(() => call({ repo: project, timeout_ms: 0 }), /timeout_ms/);
   await server.shutdown();
 });
+
+test('documentation: the instructions block mentions conform, and the governance guide exists', async () => {
+  const { existsSync } = await import('node:fs');
+  const block = spawnSync(process.execPath, [TOOL, 'instructions'], { encoding: 'utf8' }).stdout;
+  assert.match(block, /rulings_conform/);
+  assert.match(block, /needs_human_decision/);
+  assert.ok(existsSync(new URL('../docs/governance.md', import.meta.url)));
+  const guide = readFileSync(new URL('../docs/governance.md', import.meta.url), 'utf8');
+  for (const word of ['scopes.yaml', 'record-v2', 'rulings conform', 'rulings_conform', 'governance.yml', 'forbid', 'needs_human_decision']) assert.ok(guide.includes(word), word);
+});
