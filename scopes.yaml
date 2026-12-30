@@ -1,0 +1,8 @@
+version: 1
+scopes:
+  "root":
+    owner: "alice"
+    parent: null
+  "org:acme":
+    owner: "alice"
+    parent: "root"
